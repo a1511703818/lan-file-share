@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>局域网文件共享</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: "Microsoft YaHei", system-ui, sans-serif; background: #f4f6f9; color: #1f2937; }
+        button, input { font: inherit; }
+        .page { max-width: 1280px; margin: 0 auto; padding: 22px; }
+        .header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+        .title { font-size: 24px; font-weight: 700; }
+        .subtitle { margin-top: 5px; color: #6b7280; font-size: 13px; }
+        .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+        .button { border: 1px solid #d1d5db; background: white; color: #374151; border-radius: 8px; padding: 9px 15px; cursor: pointer; transition: .15s; }
+        .button:hover { background: #f9fafb; border-color: #9ca3af; }
+        .button.primary { background: #2563eb; color: white; border-color: #2563eb; }
+        .button.primary:hover { background: #1d4ed8; }
+        .button:disabled { opacity: .5; cursor: not-allowed; }
+        .panel { background: white; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; box-shadow: 0 5px 20px rgba(0,0,0,.04); }
+        .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 16px; border-bottom: 1px solid #e5e7eb; }
+        .breadcrumbs { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; }
+        .crumb { border: 0; background: transparent; color: #2563eb; cursor: pointer; padding: 4px 5px; border-radius: 5px; }
+        .crumb:hover { background: #eff6ff; }
+        .separator { color: #9ca3af; }
+        .count { color: #6b7280; font-size: 13px; white-space: nowrap; }
+        table { width: 100%; border-collapse: collapse; }
+        th { text-align: left; background: #f9fafb; color: #6b7280; font-size: 12px; font-weight: 600; padding: 11px 14px; border-bottom: 1px solid #e5e7eb; }
+        td { padding: 12px 14px; border-bottom: 1px solid #f0f1f3; }
+        tbody tr:hover { background: #f8fbff; }
+        tbody tr:last-child td { border-bottom: 0; }
+        .check-col { width: 44px; text-align: center; }
+        .name-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+        .icon { font-size: 22px; width: 26px; text-align: center; }
+        .file-name { border: 0; background: transparent; color: #1f2937; padding: 0; cursor: pointer; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .file-name.folder { color: #1d4ed8; font-weight: 600; }
+        .size, .time { color: #6b7280; font-size: 13px; white-space: nowrap; }
+        .row-actions { text-align: right; white-space: nowrap; }
+        .link-button { border: 0; background: transparent; color: #2563eb; cursor: pointer; padding: 5px 8px; }
+        .empty, .loading { padding: 70px 20px; text-align: center; color: #9ca3af; }
+        .upload-panel { margin-top: 16px; display: none; }
+        .upload-panel.show { display: block; }
+        .upload-header { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid #e5e7eb; }
+        .upload-list { padding: 4px 16px 14px; }
+        .upload-item { padding: 12px 0; border-bottom: 1px solid #f0f1f3; }
+        .upload-item:last-child { border-bottom: 0; }
+        .upload-line { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+        .upload-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .progress { height: 7px; background: #e5e7eb; border-radius: 99px; overflow: hidden; margin-top: 8px; }
+        .progress-bar { height: 100%; width: 0; background: #2563eb; transition: width .15s; }
+        .message { position: fixed; right: 22px; bottom: 22px; max-width: 380px; background: #111827; color: white; padding: 12px 16px; border-radius: 9px; box-shadow: 0 8px 28px rgba(0,0,0,.2); display: none; z-index: 10; }
+        .message.show { display: block; }
+        @media (max-width: 760px) {
+            .page { padding: 12px; }
+            .header { align-items: flex-start; flex-direction: column; }
+            .size-col, .time-col { display: none; }
+            th, td { padding: 11px 9px; }
+            .row-actions .link-button { padding: 5px 3px; }
+        }
+    </style>
+</head>
+<body>
+<div class="page">
+    <div class="header">
+        <div>
+            <div class="title" id="pageTitle">局域网文件共享</div>
+            <div class="subtitle">浏览、下载和断点续传上传共享目录中的文件</div>
+        </div>
+        <div class="actions">
+            <button class="button" id="refreshButton">刷新</button>
+            <button class="button" id="downloadSelectedButton" disabled>下载所选</button>
+            <button class="button primary" id="uploadButton">上传文件</button>
+            <input id="fileInput" type="file" multiple hidden>
+        </div>
+    </div>
+
+    <div class="panel">
+        <div class="toolbar">
+            <div class="breadcrumbs" id="breadcrumbs"></div>
+            <div class="count" id="itemCount"></div>
+        </div>
+        <div id="tableContainer"><div class="loading">正在读取目录...</div></div>
+    </div>
+
+    <div class="panel upload-panel" id="uploadPanel">
+        <div class="upload-header">
+            <strong>上传任务</strong>
+            <div class="actions">
+                <button class="button" id="pauseButton">暂停</button>
+                <button class="button" id="hideUploadButton">收起</button>
+            </div>
+        </div>
+        <div class="upload-list" id="uploadList"></div>
+    </div>
+</div>
+<iframe name="downloadFrame" hidden></iframe>
+<div class="message" id="message"></div>
+
+<script>
+    const state = { currentPath: '', selected: new Set(), chunkSize: 8 * 1024 * 1024, paused: false, uploading: false };
+    const tableContainer = document.getElementById('tableContainer');
+    const breadcrumbs = document.getElementById('breadcrumbs');
+    const itemCount = document.getElementById('itemCount');
+    const downloadSelectedButton = document.getElementById('downloadSelectedButton');
+    const uploadPanel = document.getElementById('uploadPanel');
+    const uploadList = document.getElementById('uploadList');
+    const pauseButton = document.getElementById('pauseButton');
+
+    document.getElementById('refreshButton').onclick = () => loadDirectory(state.currentPath);
+    document.getElementById('uploadButton').onclick = () => document.getElementById('fileInput').click();
+    document.getElementById('fileInput').onchange = event => uploadFiles([...event.target.files]);
+    document.getElementById('downloadSelectedButton').onclick = downloadSelected;
+    document.getElementById('hideUploadButton').onclick = () => uploadPanel.classList.remove('show');
+    pauseButton.onclick = () => {
+        state.paused = !state.paused;
+        pauseButton.textContent = state.paused ? '继续' : '暂停';
+    };
+
+    async function init() {
+        try {
+            const info = await requestJson('/api/system/info');
+            state.chunkSize = info.chunkSize;
+            document.title = info.title;
+            document.getElementById('pageTitle').textContent = info.title;
+        } catch (error) {
+            showMessage(error.message);
+        }
+        await loadDirectory('');
+    }
+
+    async function loadDirectory(path) {
+        tableContainer.innerHTML = '<div class="loading">正在读取目录...</div>';
+        try {
+            const data = await requestJson('/api/files?path=' + encodeURIComponent(path));
+            state.currentPath = data.path;
+            state.selected.clear();
+            updateSelectedButton();
+            renderBreadcrumbs(data.path);
+            renderTable(data.items);
+            itemCount.textContent = data.items.length + ' 项';
+        } catch (error) {
+            tableContainer.innerHTML = '<div class="empty">' + escapeHtml(error.message) + '</div>';
+        }
+    }
+
+    function renderBreadcrumbs(path) {
+        breadcrumbs.innerHTML = '';
+        const root = createCrumb('根目录', '');
+        breadcrumbs.appendChild(root);
+        if (!path) return;
+        let current = '';
+        path.split('/').filter(Boolean).forEach(segment => {
+            breadcrumbs.appendChild(createSeparator());
+            current = current ? current + '/' + segment : segment;
+            breadcrumbs.appendChild(createCrumb(segment, current));
+        });
+    }
+
+    function createCrumb(name, path) {
+        const button = document.createElement('button');
+        button.className = 'crumb';
+        button.textContent = name;
+        button.onclick = () => loadDirectory(path);
+        return button;
+    }
+
+    function createSeparator() {
+        const span = document.createElement('span');
+        span.className = 'separator';
+        span.textContent = ' / ';
+        return span;
+    }
+
+    function renderTable(items) {
+        if (!items.length) {
+            tableContainer.innerHTML = '<div class="empty">此文件夹为空</div>';
+            return;
+        }
+        const rows = items.map(item => `
+            <tr>
+                <td class="check-col"><input type="checkbox" data-select-path="${escapeAttr(item.path)}"></td>
+                <td>
+                    <div class="name-cell">
+                        <span class="icon">${item.directory ? '📁' : '📄'}</span>
+                        <button class="file-name ${item.directory ? 'folder' : ''}" data-open-path="${escapeAttr(item.path)}" data-directory="${item.directory}">${escapeHtml(item.name)}</button>
+                    </div>
+                </td>
+                <td class="size size-col">${item.directory ? '-' : formatSize(item.size)}</td>
+                <td class="time time-col">${formatTime(item.lastModified)}</td>
+                <td class="row-actions"><button class="link-button" data-download-path="${escapeAttr(item.path)}" data-directory="${item.directory}">下载</button></td>
+            </tr>`).join('');
+        tableContainer.innerHTML = `<table>
+            <thead><tr><th class="check-col"><input type="checkbox" id="selectAll"></th><th>名称</th><th class="size-col">大小</th><th class="time-col">修改时间</th><th></th></tr></thead>
+            <tbody>${rows}</tbody>
+        </table>`;
+        document.getElementById('selectAll').onchange = event => {
+            tableContainer.querySelectorAll('[data-select-path]').forEach(check => {
+                check.checked = event.target.checked;
+                toggleSelection(check.dataset.selectPath, check.checked);
+            });
+        };
+        tableContainer.querySelectorAll('[data-select-path]').forEach(check => check.onchange = () => toggleSelection(check.dataset.selectPath, check.checked));
+        tableContainer.querySelectorAll('[data-open-path]').forEach(button => button.onclick = () => {
+            if (button.dataset.directory === 'true') loadDirectory(button.dataset.openPath);
+            else downloadOne(button.dataset.openPath, false);
+        });
+        tableContainer.querySelectorAll('[data-download-path]').forEach(button => button.onclick = () => downloadOne(button.dataset.downloadPath, button.dataset.directory === 'true'));
+    }
+
+    function toggleSelection(path, checked) {
+        if (checked) state.selected.add(path); else state.selected.delete(path);
+        updateSelectedButton();
+    }
+
+    function updateSelectedButton() {
+        downloadSelectedButton.disabled = state.selected.size === 0;
+        downloadSelectedButton.textContent = state.selected.size ? `下载所选 (${state.selected.size})` : '下载所选';
+    }
+
+    function downloadOne(path, directory) {
+        const endpoint = directory ? '/api/files/download-folder?path=' : '/api/files/download?path=';
+        window.open(endpoint + encodeURIComponent(path), '_blank');
+    }
+
+    function downloadSelected() {
+        if (!state.selected.size) return;
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = '/api/files/download-selection';
+        form.target = 'downloadFrame';
+        [...state.selected].forEach(path => {
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = 'paths';
+            input.value = path;
+            form.appendChild(input);
+        });
+        document.body.appendChild(form);
+        form.submit();
+        form.remove();
+    }
+
+    async function uploadFiles(files) {
+        if (!files.length) return;
+        if (state.uploading) {
+            showMessage('已有上传任务正在执行');
+            return;
+        }
+        state.uploading = true;
+        const destination = state.currentPath;
+        uploadPanel.classList.add('show');
+        state.paused = false;
+        pauseButton.textContent = '暂停';
+        try {
+            for (const file of files) {
+                const view = createUploadView(file.name);
+                uploadList.appendChild(view.element);
+                try {
+                    await uploadFile(file, destination, view);
+                    view.status.textContent = '上传完成';
+                    view.bar.style.width = '100%';
+                } catch (error) {
+                    view.status.textContent = '失败：' + error.message;
+                    view.bar.style.background = '#dc2626';
+                }
+            }
+        } finally {
+            state.uploading = false;
+            document.getElementById('fileInput').value = '';
+            await loadDirectory(state.currentPath);
+        }
+    }
+
+    async function uploadFile(file, destination, view) {
+        const initUpload = () => requestJson('/api/uploads/init', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ directory: destination, fileName: file.name, totalSize: file.size, lastModified: file.lastModified })
+        });
+        let upload = await initUpload();
+        let offset = upload.nextOffset;
+        let failures = 0;
+        updateUploadView(view, offset, file.size, upload.completed ? '上传完成' : offset > 0 ? '继续上传' : '准备上传');
+        while (offset < file.size) {
+            await waitWhilePaused();
+            const end = Math.min(offset + upload.chunkSize, file.size);
+            const chunk = file.slice(offset, end);
+            try {
+                const response = await requestJson(`/api/uploads/${upload.uploadId}/chunk?offset=${offset}`, {
+                    method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: chunk
+                });
+                offset = response.nextOffset;
+                failures = 0;
+                updateUploadView(view, offset, file.size, response.completed ? '上传完成' : '上传中');
+            } catch (error) {
+                failures++;
+                if (failures > 3) throw error;
+                updateUploadView(view, offset, file.size, `网络异常，重试 ${failures}/3`);
+                await sleep(failures * 800);
+                upload = await initUpload();
+                offset = upload.nextOffset;
+                updateUploadView(view, offset, file.size, upload.completed ? '上传完成' : '恢复上传');
+            }
+        }
+    }
+
+    function createUploadView(name) {
+        const element = document.createElement('div');
+        element.className = 'upload-item';
+        element.innerHTML = `<div class="upload-line"><span class="upload-name"></span><span class="upload-status">等待</span></div><div class="progress"><div class="progress-bar"></div></div>`;
+        element.querySelector('.upload-name').textContent = name;
+        return { element, status: element.querySelector('.upload-status'), bar: element.querySelector('.progress-bar') };
+    }
+
+    function updateUploadView(view, offset, total, text) {
+        const percent = total === 0 ? 100 : Math.min(100, offset * 100 / total);
+        view.bar.style.width = percent.toFixed(2) + '%';
+        view.status.textContent = `${text} ${percent.toFixed(1)}%`;
+    }
+
+    async function waitWhilePaused() {
+        while (state.paused) await sleep(200);
+    }
+
+    async function requestJson(url, options) {
+        const response = await fetch(url, options);
+        const contentType = response.headers.get('content-type') || '';
+        const data = contentType.includes('application/json') ? await response.json() : null;
+        if (!response.ok) throw new Error(data?.message || `请求失败：${response.status}`);
+        return data;
+    }
+
+    function formatSize(bytes) {
+        if (bytes < 1024) return bytes + ' B';
+        const units = ['KB', 'MB', 'GB', 'TB'];
+        let value = bytes / 1024;
+        let index = 0;
+        while (value >= 1024 && index < units.length - 1) { value /= 1024; index++; }
+        return value.toFixed(value >= 100 ? 0 : value >= 10 ? 1 : 2) + ' ' + units[index];
+    }
+
+    function formatTime(value) {
+        return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(value));
+    }
+
+    function showMessage(text) {
+        const message = document.getElementById('message');
+        message.textContent = text;
+        message.classList.add('show');
+        setTimeout(() => message.classList.remove('show'), 3500);
+    }
+
+    function escapeHtml(value) {
+        return String(value).replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[char]);
+    }
+
+    function escapeAttr(value) {
+        return escapeHtml(value);
+    }
+
+    function sleep(ms) {
+        return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    init();
+</script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+server:
+  address: 0.0.0.0
+  port: 8080
+  shutdown: graceful
+  compression:
+    enabled: true
+    mime-types: application/json,text/html,text/css,application/javascript
+
+spring:
+  application:
+    name: lan-file-share
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          max-age: 1h
+
+file-share:
+  title: 局域网文件共享
+  # Windows 示例：D:/share
+  # 麒麟/Linux 示例：/data/share
+  root: C:\\Users\\youhao\\Desktop\\test\\临时\\test
+  chunk-size: 8MB
+  upload-temp-directory: .file-share-upload
+  upload-retention: 7d
+
+logging:
+  file:
+    name: ./logs/lan-file-share.log
+  logback:
+    rollingpolicy:
+      max-file-size: 10MB
+      max-history: 7
