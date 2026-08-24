@@ -13,8 +13,8 @@ env:
   JAVA_VERSION: '21'
   # Maven生成的JAR名称
   APP_JAR: 'lan-file-share-1.0.0.jar'
-  # 需要一起发布的配置文件
-  CONFIG_FILE: 'application.yml'
+  # 需要一起打包的配置文件
+  CONFIG_FILE: 'src/main/resources/application.yml'
 
 jobs:
   build:
@@ -22,9 +22,11 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
+      # 拉取项目代码
       - name: Checkout
         uses: actions/checkout@v7
 
+      # 安装JDK
       - name: Set up JDK
         uses: actions/setup-java@v5
         with:
@@ -33,13 +35,11 @@ jobs:
           java-package: jdk
           cache: maven
 
-      - name: Make Maven Wrapper executable
-        run: chmod +x mvnw
-
+      # Maven编译、测试并生成JAR
       - name: Build
-        run: ./mvnw -B -ntp clean verify
+        run: mvn -B -ntp clean verify
 
-      # 单独保存JAR，后面的各平台打包也使用这一份JAR
+      # 保存单独JAR，后续各平台打包都使用这一份
       - name: Upload standalone JAR
         uses: actions/upload-artifact@v7
         with:
@@ -81,13 +81,13 @@ jobs:
             arch: arm64
             java-arch: aarch64
 
-          # macOS Intel
+          # macOS Intel x64
           - runner: macos-15-intel
             platform: macos
             arch: x64
             java-arch: x64
 
-          # macOS Apple Silicon
+          # macOS Apple Silicon ARM64
           - runner: macos-15
             platform: macos
             arch: arm64
@@ -96,6 +96,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
 
     steps:
+      # 拉取项目代码，用于获取application.yml
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -106,7 +107,7 @@ jobs:
           name: standalone-jar
           path: app
 
-      # 安装普通JRE，不包含JavaFX
+      # 安装对应平台普通JRE，不包含JavaFX
       - name: Set up JRE
         uses: actions/setup-java@v5
         with:
@@ -123,6 +124,7 @@ jobs:
           $name = "${{ github.event.repository.name }}-${{ matrix.platform }}-${{ matrix.arch }}"
           $bundle = Join-Path dist $name
 
+          # 创建打包目录
           New-Item -ItemType Directory -Force -Path $bundle | Out-Null
 
           # 复制JRE
@@ -141,10 +143,10 @@ jobs:
           "jre\bin\java.exe" -jar "APP_JAR_PLACEHOLDER" %*
           '@.Replace('APP_JAR_PLACEHOLDER', $env:APP_JAR) | Set-Content -Encoding ascii (Join-Path $bundle 'run.bat')
 
-          # 压缩
+          # 压缩为ZIP
           Compress-Archive -Path $bundle -DestinationPath "dist/$name.zip" -CompressionLevel Optimal
 
-      # Linux/macOS打包
+      # Linux和macOS打包
       - name: Package Linux and macOS
         if: matrix.platform != 'windows'
         shell: bash
@@ -154,6 +156,7 @@ jobs:
           NAME="${{ github.event.repository.name }}-${{ matrix.platform }}-${{ matrix.arch }}"
           BUNDLE="dist/$NAME"
 
+          # 创建打包目录
           mkdir -p "$BUNDLE"
 
           # 复制JRE
@@ -165,13 +168,14 @@ jobs:
           # 复制application.yml
           cp "$CONFIG_FILE" "$BUNDLE/"
 
-          # 根据平台创建启动脚本
+          # macOS使用run.command，Linux使用run.sh
           if [[ '${{ matrix.platform }}' == 'macos' ]]; then
             START_FILE="$BUNDLE/run.command"
           else
             START_FILE="$BUNDLE/run.sh"
           fi
 
+          # 生成启动脚本
           cat > "$START_FILE" <<EOF
           #!/usr/bin/env bash
           DIR="\$(cd "\$(dirname "\$0")" && pwd)"
@@ -179,9 +183,10 @@ jobs:
           exec "./jre/bin/java" -jar "$APP_JAR" "\$@"
           EOF
 
+          # 添加执行权限
           chmod +x "$START_FILE"
 
-          # 压缩
+          # 压缩为tar.gz
           tar -C dist -czf "dist/$NAME.tar.gz" "$NAME"
 
       # 上传当前平台压缩包
@@ -205,7 +210,7 @@ jobs:
       contents: write
 
     steps:
-      # 下载单独的JAR
+      # 下载单独JAR
       - name: Download standalone JAR
         uses: actions/download-artifact@v8
         with:
@@ -220,7 +225,7 @@ jobs:
           path: release
           merge-multiple: true
 
-      # 创建GitHub Release
+      # 创建GitHub Release并上传全部文件
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
