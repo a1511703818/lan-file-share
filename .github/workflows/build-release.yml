@@ -1,8 +1,15 @@
 name: Build and package
 
 on:
+  # master分支提交时自动构建并发布
   push:
+    branches:
+      - master
+
+  # Pull Request只进行构建测试
   pull_request:
+
+  # 允许手动运行
   workflow_dispatch:
 
 permissions:
@@ -11,9 +18,7 @@ permissions:
 env:
   # Java版本
   JAVA_VERSION: '21'
-  # Maven生成的JAR名称
-  APP_JAR: 'lan-file-share-1.0.0.jar'
-  # 需要一起打包的配置文件
+  # 需要一起打包的外置配置文件
   CONFIG_FILE: 'src/main/resources/application.yml'
 
 jobs:
@@ -39,12 +44,33 @@ jobs:
       - name: Build
         run: mvn -B -ntp clean verify
 
-      # 保存单独JAR，后续各平台打包都使用这一份
+      # 自动寻找Maven生成的主JAR
+      - name: Prepare JAR
+        shell: bash
+        run: |
+          set -e
+
+          JAR_FILE=$(find target -maxdepth 1 -type f -name '*.jar' \
+            ! -name 'original-*' \
+            ! -name '*-sources.jar' \
+            ! -name '*-javadoc.jar' | head -n 1)
+
+          if [[ -z "$JAR_FILE" ]]; then
+            echo "Application JAR not found"
+            exit 1
+          fi
+
+          echo "Found JAR: $JAR_FILE"
+
+          mkdir -p standalone
+          cp "$JAR_FILE" standalone/
+
+      # 上传单独的原始JAR
       - name: Upload standalone JAR
         uses: actions/upload-artifact@v7
         with:
           name: standalone-jar
-          path: target/${{ env.APP_JAR }}
+          path: standalone/*.jar
           if-no-files-found: error
           retention-days: 7
 
@@ -96,7 +122,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
 
     steps:
-      # 拉取项目代码，用于获取application.yml
+      # 拉取代码，用于获取application.yml
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -107,7 +133,7 @@ jobs:
           name: standalone-jar
           path: app
 
-      # 安装对应平台普通JRE，不包含JavaFX
+      # 安装对应平台的普通JRE，不包含JavaFX
       - name: Set up JRE
         uses: actions/setup-java@v5
         with:
@@ -130,18 +156,24 @@ jobs:
           # 复制JRE
           Copy-Item -Recurse -Force $env:JAVA_HOME (Join-Path $bundle 'jre')
 
-          # 复制JAR
-          Copy-Item "app/$env:APP_JAR" $bundle
+          # 找到JAR并统一重命名为app.jar
+          $jar = Get-ChildItem app -Filter *.jar | Select-Object -First 1
+
+          if (-not $jar) {
+            throw "Application JAR not found"
+          }
+
+          Copy-Item $jar.FullName (Join-Path $bundle 'app.jar')
 
           # 复制application.yml
-          Copy-Item $env:CONFIG_FILE $bundle
+          Copy-Item $env:CONFIG_FILE (Join-Path $bundle 'application.yml')
 
           # 生成Windows启动脚本
           @'
           @echo off
           cd /d "%~dp0"
-          "jre\bin\java.exe" -jar "APP_JAR_PLACEHOLDER" %*
-          '@.Replace('APP_JAR_PLACEHOLDER', $env:APP_JAR) | Set-Content -Encoding ascii (Join-Path $bundle 'run.bat')
+          "jre\bin\java.exe" -jar "app.jar" %*
+          '@ | Set-Content -Encoding ascii (Join-Path $bundle 'run.bat')
 
           # 压缩为ZIP
           Compress-Archive -Path $bundle -DestinationPath "dist/$name.zip" -CompressionLevel Optimal
@@ -157,16 +189,23 @@ jobs:
           BUNDLE="dist/$NAME"
 
           # 创建打包目录
-          mkdir -p "$BUNDLE"
+          mkdir -p "$BUNDLE/jre"
 
           # 复制JRE
-          cp -R "$JAVA_HOME" "$BUNDLE/jre"
+          cp -R "$JAVA_HOME/." "$BUNDLE/jre/"
 
-          # 复制JAR
-          cp "app/$APP_JAR" "$BUNDLE/$APP_JAR"
+          # 找到JAR并统一重命名为app.jar
+          JAR_FILE=$(find app -maxdepth 1 -type f -name '*.jar' | head -n 1)
+
+          if [[ -z "$JAR_FILE" ]]; then
+            echo "Application JAR not found"
+            exit 1
+          fi
+
+          cp "$JAR_FILE" "$BUNDLE/app.jar"
 
           # 复制application.yml
-          cp "$CONFIG_FILE" "$BUNDLE/"
+          cp "$CONFIG_FILE" "$BUNDLE/application.yml"
 
           # macOS使用run.command，Linux使用run.sh
           if [[ '${{ matrix.platform }}' == 'macos' ]]; then
@@ -176,14 +215,14 @@ jobs:
           fi
 
           # 生成启动脚本
-          cat > "$START_FILE" <<EOF
+          cat > "$START_FILE" <<'EOF'
           #!/usr/bin/env bash
-          DIR="\$(cd "\$(dirname "\$0")" && pwd)"
-          cd "\$DIR"
-          exec "./jre/bin/java" -jar "$APP_JAR" "\$@"
+          DIR="$(cd "$(dirname "$0")" && pwd)"
+          cd "$DIR"
+          exec "./jre/bin/java" -jar "app.jar" "$@"
           EOF
 
-          # 添加执行权限
+          # 添加启动权限
           chmod +x "$START_FILE"
 
           # 压缩为tar.gz
@@ -202,7 +241,12 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+
+    # master提交或者手动执行时自动发布
+    if: |
+      (github.event_name == 'push' && github.ref == 'refs/heads/master') ||
+      github.event_name == 'workflow_dispatch'
+
     needs: package
     runs-on: ubuntu-24.04
 
@@ -210,7 +254,31 @@ jobs:
       contents: write
 
     steps:
-      # 下载单独JAR
+      # 拉取代码，用于读取pom.xml版本号
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # 安装JDK，用于读取Maven项目版本号
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: liberica
+          java-version: ${{ env.JAVA_VERSION }}
+          java-package: jdk
+          cache: maven
+
+      # 从pom.xml自动读取版本号
+      - name: Read project version
+        id: version
+        shell: bash
+        run: |
+          VERSION=$(mvn -q -DforceStdout help:evaluate -Dexpression=project.version)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Project version: $VERSION"
+          echo "Release tag: v$VERSION"
+
+      # 下载原始Maven JAR
       - name: Download standalone JAR
         uses: actions/download-artifact@v8
         with:
@@ -225,8 +293,24 @@ jobs:
           path: release
           merge-multiple: true
 
-      # 创建GitHub Release并上传全部文件
+      # 自动创建Tag和GitHub Release
       - name: Create GitHub Release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -e
+
+          # 如果当前版本已经存在Release，则跳过，避免重复发布
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists, skipping."
+            exit 0
+          fi
+
+          # 如果Tag不存在，gh release create会自动创建Tag
+          gh release create "$TAG" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --generate-notes \
+            --title "$TAG"
