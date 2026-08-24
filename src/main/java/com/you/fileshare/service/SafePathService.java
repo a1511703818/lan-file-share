@@ -1,7 +1,7 @@
-package com.benyuan.fileshare.service;
+package com.you.fileshare.service;
 
-import com.benyuan.fileshare.config.FileShareProperties;
-import com.benyuan.fileshare.exception.ApiException;
+import com.you.fileshare.config.FileShareProperties;
+import com.you.fileshare.exception.ApiException;
 import jakarta.annotation.PostConstruct;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;

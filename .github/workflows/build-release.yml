@@ -1,0 +1,227 @@
+name: Build and package
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Java版本
+  JAVA_VERSION: '21'
+  # Maven生成的JAR名称
+  APP_JAR: 'lan-file-share-1.0.0.jar'
+  # 需要一起发布的配置文件
+  CONFIG_FILE: 'application.yml'
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: liberica
+          java-version: ${{ env.JAVA_VERSION }}
+          java-package: jdk
+          cache: maven
+
+      - name: Make Maven Wrapper executable
+        run: chmod +x mvnw
+
+      - name: Build
+        run: ./mvnw -B -ntp clean verify
+
+      # 单独保存JAR，后面的各平台打包也使用这一份JAR
+      - name: Upload standalone JAR
+        uses: actions/upload-artifact@v7
+        with:
+          name: standalone-jar
+          path: target/${{ env.APP_JAR }}
+          if-no-files-found: error
+          retention-days: 7
+
+  package:
+    name: Package ${{ matrix.platform }}-${{ matrix.arch }}
+    if: github.event_name != 'pull_request'
+    needs: build
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Windows x64
+          - runner: windows-2022
+            platform: windows
+            arch: x64
+            java-arch: x64
+
+          # Windows ARM64
+          - runner: windows-11-arm
+            platform: windows
+            arch: arm64
+            java-arch: aarch64
+
+          # Linux x64
+          - runner: ubuntu-24.04
+            platform: linux
+            arch: x64
+            java-arch: x64
+
+          # Linux ARM64
+          - runner: ubuntu-24.04-arm
+            platform: linux
+            arch: arm64
+            java-arch: aarch64
+
+          # macOS Intel
+          - runner: macos-15-intel
+            platform: macos
+            arch: x64
+            java-arch: x64
+
+          # macOS Apple Silicon
+          - runner: macos-15
+            platform: macos
+            arch: arm64
+            java-arch: aarch64
+
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # 下载build阶段生成的JAR
+      - name: Download JAR
+        uses: actions/download-artifact@v8
+        with:
+          name: standalone-jar
+          path: app
+
+      # 安装普通JRE，不包含JavaFX
+      - name: Set up JRE
+        uses: actions/setup-java@v5
+        with:
+          distribution: liberica
+          java-version: ${{ env.JAVA_VERSION }}
+          java-package: jre
+          architecture: ${{ matrix.java-arch }}
+
+      # Windows打包
+      - name: Package Windows
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $name = "${{ github.event.repository.name }}-${{ matrix.platform }}-${{ matrix.arch }}"
+          $bundle = Join-Path dist $name
+
+          New-Item -ItemType Directory -Force -Path $bundle | Out-Null
+
+          # 复制JRE
+          Copy-Item -Recurse -Force $env:JAVA_HOME (Join-Path $bundle 'jre')
+
+          # 复制JAR
+          Copy-Item "app/$env:APP_JAR" $bundle
+
+          # 复制application.yml
+          Copy-Item $env:CONFIG_FILE $bundle
+
+          # 生成Windows启动脚本
+          @'
+          @echo off
+          cd /d "%~dp0"
+          "jre\bin\java.exe" -jar "APP_JAR_PLACEHOLDER" %*
+          '@.Replace('APP_JAR_PLACEHOLDER', $env:APP_JAR) | Set-Content -Encoding ascii (Join-Path $bundle 'run.bat')
+
+          # 压缩
+          Compress-Archive -Path $bundle -DestinationPath "dist/$name.zip" -CompressionLevel Optimal
+
+      # Linux/macOS打包
+      - name: Package Linux and macOS
+        if: matrix.platform != 'windows'
+        shell: bash
+        run: |
+          set -e
+
+          NAME="${{ github.event.repository.name }}-${{ matrix.platform }}-${{ matrix.arch }}"
+          BUNDLE="dist/$NAME"
+
+          mkdir -p "$BUNDLE"
+
+          # 复制JRE
+          cp -R "$JAVA_HOME" "$BUNDLE/jre"
+
+          # 复制JAR
+          cp "app/$APP_JAR" "$BUNDLE/$APP_JAR"
+
+          # 复制application.yml
+          cp "$CONFIG_FILE" "$BUNDLE/"
+
+          # 根据平台创建启动脚本
+          if [[ '${{ matrix.platform }}' == 'macos' ]]; then
+            START_FILE="$BUNDLE/run.command"
+          else
+            START_FILE="$BUNDLE/run.sh"
+          fi
+
+          cat > "$START_FILE" <<EOF
+          #!/usr/bin/env bash
+          DIR="\$(cd "\$(dirname "\$0")" && pwd)"
+          cd "\$DIR"
+          exec "./jre/bin/java" -jar "$APP_JAR" "\$@"
+          EOF
+
+          chmod +x "$START_FILE"
+
+          # 压缩
+          tar -C dist -czf "dist/$NAME.tar.gz" "$NAME"
+
+      # 上传当前平台压缩包
+      - name: Upload package
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-24.04
+
+    permissions:
+      contents: write
+
+    steps:
+      # 下载单独的JAR
+      - name: Download standalone JAR
+        uses: actions/download-artifact@v8
+        with:
+          name: standalone-jar
+          path: release
+
+      # 下载六个平台压缩包
+      - name: Download platform packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          path: release
+          merge-multiple: true
+
+      # 创建GitHub Release
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$GITHUB_REF_NAME"

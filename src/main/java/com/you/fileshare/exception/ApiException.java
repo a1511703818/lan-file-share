@@ -1,4 +1,4 @@
-package com.benyuan.fileshare.exception;
+package com.you.fileshare.exception;
 
 import org.springframework.http.HttpStatus;
 

@@ -1,4 +1,4 @@
-package com.benyuan.fileshare.domain;
+package com.you.fileshare.domain;
 
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;

@@ -1,4 +1,4 @@
-package com.benyuan.fileshare.domain;
+package com.you.fileshare.domain;
 
 public record SystemInfoResponse(String title, long chunkSize) {
 }

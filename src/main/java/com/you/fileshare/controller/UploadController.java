@@ -1,8 +1,8 @@
-package com.benyuan.fileshare.controller;
+package com.you.fileshare.controller;
 
-import com.benyuan.fileshare.domain.UploadInitRequest;
-import com.benyuan.fileshare.domain.UploadStatusResponse;
-import com.benyuan.fileshare.service.UploadService;
+import com.you.fileshare.domain.UploadInitRequest;
+import com.you.fileshare.domain.UploadStatusResponse;
+import com.you.fileshare.service.UploadService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;

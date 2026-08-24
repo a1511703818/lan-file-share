@@ -1,4 +1,4 @@
-package com.benyuan.fileshare.service;
+package com.you.fileshare.service;
 
 import org.springframework.stereotype.Service;
 

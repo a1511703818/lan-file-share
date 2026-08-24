@@ -1,9 +1,9 @@
-package com.benyuan.fileshare.service;
+package com.you.fileshare.service;
 
-import com.benyuan.fileshare.config.FileShareProperties;
-import com.benyuan.fileshare.domain.UploadInitRequest;
-import com.benyuan.fileshare.domain.UploadStatusResponse;
-import com.benyuan.fileshare.exception.ApiException;
+import com.you.fileshare.config.FileShareProperties;
+import com.you.fileshare.domain.UploadInitRequest;
+import com.you.fileshare.domain.UploadStatusResponse;
+import com.you.fileshare.exception.ApiException;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;

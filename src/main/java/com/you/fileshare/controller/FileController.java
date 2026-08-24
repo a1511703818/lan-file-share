@@ -1,12 +1,12 @@
-package com.benyuan.fileshare.controller;
+package com.you.fileshare.controller;
 
-import com.benyuan.fileshare.config.FileShareProperties;
-import com.benyuan.fileshare.domain.DirectoryResponse;
-import com.benyuan.fileshare.domain.SystemInfoResponse;
-import com.benyuan.fileshare.exception.ApiException;
-import com.benyuan.fileshare.service.FileBrowserService;
-import com.benyuan.fileshare.service.SafePathService;
-import com.benyuan.fileshare.service.ZipDownloadService;
+import com.you.fileshare.config.FileShareProperties;
+import com.you.fileshare.domain.DirectoryResponse;
+import com.you.fileshare.domain.SystemInfoResponse;
+import com.you.fileshare.exception.ApiException;
+import com.you.fileshare.service.FileBrowserService;
+import com.you.fileshare.service.SafePathService;
+import com.you.fileshare.service.ZipDownloadService;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;

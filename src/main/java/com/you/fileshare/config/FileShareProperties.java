@@ -1,4 +1,4 @@
-package com.benyuan.fileshare.config;
+package com.you.fileshare.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.util.unit.DataSize;

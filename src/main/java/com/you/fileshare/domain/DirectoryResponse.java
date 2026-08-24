@@ -1,4 +1,4 @@
-package com.benyuan.fileshare.domain;
+package com.you.fileshare.domain;
 
 import java.util.List;
 
